@@ -55,6 +55,6 @@ fn main() {
         } else {
     counter2 -= counts.len();
         }
-    println!("{counter2:#?}");
+    println!("Part 2 distance: {counter2}");
 }
 
