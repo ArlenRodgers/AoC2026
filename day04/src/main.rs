@@ -1,10 +1,43 @@
-fn main() {
-    println!("Hello, world!");
+use std::fs::{read_to_string};
+use std::path::PathBuf;
+
+fn read_input() -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("input.txt");
+    let whole_input = read_to_string(path).expect("Fucked hte read up!");
+    whole_input.trim().to_string()
 }
 
-/// Fewest printer instructions needed to reproduce `barcode`, where `?` is a wildcard.
 fn min_instructions(barcode: &str) -> usize {
-    todo!("solver not written yet: {barcode}")
+    'outer: for length in 1..=barcode.len() {
+        let mut pat = vec!['?'; length];
+        for (i, c) in barcode.chars().enumerate() {
+            let pos = i % length;
+            if c == '?' {
+                continue;
+            } else if pat[pos] == '?' {
+                pat[pos] = c;
+            } else if pat[pos] != c{
+                continue 'outer;
+            }
+        }
+        return length;
+    }
+    unreachable!("No valid pattern found")
+}
+
+fn main() {
+    let input = read_input();
+    let mut total = 0;
+    let barcodes: Vec<&str> = input.lines().collect();
+    for barcode in barcodes {
+        let single_total = min_instructions(barcode);
+        total += single_total;
+    }
+    println!("Part 1: {total}");
+    let combined: String = input.lines().collect();
+    let part2 = min_instructions(&combined);
+    println!("Part 2: {part2}");        
 }
 
 #[cfg(test)]
