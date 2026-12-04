@@ -1,9 +1,9 @@
 use std::fs::read_to_string;
-use std::paht::PathBuf;
+use std::path::PathBuf;
 use std::collections::HashSet;
 
 fn read_input() -> String {
-    let path - PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("input.txt");
     let whole_input = read_to_string(path).expect("Fucked hte read up!");
     whole_input.trim().to_string()
@@ -40,7 +40,7 @@ fn part2(grid: &[Vec<bool>]) -> usize {
             let (dr, dc) = (b.0 -a.0, b.1 - a.1);
             let u = (dc, -dr);
             let c = (a.0 + u.0, a.1 + u.1);
-            let d = (b.0 + u.0, b.1 + u.1)len
+            let d = (b.0 + u.0, b.1 + u.1);
             
             if lookup.contains(&c) && lookup.contains(&d) {
                 let mut corners = [a, b, c, d];
@@ -58,7 +58,7 @@ fn main() {
         .map(|l| l.bytes().map(|b| b == b'#').collect())
         .collect();
     let trees1 = part1(&grid);
-    println!("{trees1}";
+    println!("{trees1}");
     let trees2 = part2(&grid);
     println!("{trees2}")
 }

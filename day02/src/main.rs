@@ -11,6 +11,7 @@ fn read_input() -> String {
     let whole_input = read_to_string(path).expect("Fucked the read up!");
     whole_input.trim().to_string()
 }
+
 fn main() {
     let cycle = read_input();
     let mut steps = cycle.chars();
