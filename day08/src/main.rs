@@ -1,11 +1,11 @@
+use std::collections::HashMap;
 use std::fs::read_to_string;
 use std::path::PathBuf;
-use std::collections::HashMap;
 
 fn read_input() -> HashMap<String, String> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("input.txt");
     let whole_input = read_to_string(path).expect("Fucked hte read up!");
-    let mut params: HashMap <String, String> = HashMap::new();
+    let mut params: HashMap<String, String> = HashMap::new();
     whole_input.trim().to_string();
     for line in whole_input.lines() {
         let (key, val) = line.split_once(':').unwrap();
