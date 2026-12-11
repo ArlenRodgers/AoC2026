@@ -7,6 +7,17 @@ fn read_input() -> String {
     whole_input.trim().to_string()
 }
 
+fn part1(input: &str) -> u64 {
+    0
+}
+
+fn part2(input: &str) -> u64 {
+    0
+}
+
 fn main() {
-    println!("Hello, world!");
+    let input = read_input();
+
+    println!("Part 1: {}", part1(&input));
+    println!("Part 2: {}", part2(&input));
 }
