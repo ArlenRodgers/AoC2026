@@ -1,18 +1,20 @@
-//! Shared helpers for the daily crates. Zero dependencies.
+//! Shared helpers for the daily crates.
 //!
-//! Use from a day crate with `aoc = { path = "../aoc" }`.
+//! Use from a day crate with `aoc = { path = "../../abstractions" }`.
 //!
 //! ```
 //! use aoc::{Grid, signed_ints};
+//! use petgraph::algo::dijkstra;
 //!
 //! assert_eq!(signed_ints("p=-3,7 v=2,-4"), vec![-3, 7, 2, -4]);
 //!
 //! let grid = Grid::from_text("..#\n...", |c| c == '#');
-//! let dist = grid.bfs((0, 0), |wall| !wall);
+//! let graph = grid.to_graph(|wall| !wall);
+//! let dist = dijkstra(&graph, (0, 0), None, |_| 1u64);
 //! assert_eq!(dist[&(1, 2)], 3);
 //! ```
 
-use std::collections::{HashMap, VecDeque};
+use petgraph::graphmap::UnGraphMap;
 use std::ops::{Index, IndexMut};
 
 /// Reads a file and trims surrounding whitespace. Panics with the path on failure.
@@ -68,7 +70,109 @@ pub fn signed_ints(line: &str) -> Vec<i64> {
 /// `(row, col)`.
 pub type Pos = (usize, usize);
 
-const DIRS4: [(isize, isize); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+/// Cardinal direction. Grid rows grow downward, so `Up` is row - 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Dir {
+    Up,
+    Right,
+    Down,
+    Left,
+}
+
+impl Dir {
+    pub const ALL: [Dir; 4] = [Dir::Up, Dir::Right, Dir::Down, Dir::Left];
+
+    /// Unit step in `Point` coordinates (x = col, y = row).
+    pub fn delta(self) -> Point {
+        match self {
+            Dir::Up => Point { x: 0, y: -1 },
+            Dir::Right => Point { x: 1, y: 0 },
+            Dir::Down => Point { x: 0, y: 1 },
+            Dir::Left => Point { x: -1, y: 0 },
+        }
+    }
+
+    pub fn turn_right(self) -> Dir {
+        match self {
+            Dir::Up => Dir::Right,
+            Dir::Right => Dir::Down,
+            Dir::Down => Dir::Left,
+            Dir::Left => Dir::Up,
+        }
+    }
+
+    pub fn turn_left(self) -> Dir {
+        match self {
+            Dir::Up => Dir::Left,
+            Dir::Left => Dir::Down,
+            Dir::Down => Dir::Right,
+            Dir::Right => Dir::Up,
+        }
+    }
+
+    pub fn opposite(self) -> Dir {
+        self.turn_right().turn_right()
+    }
+}
+
+/// Signed 2D point for unbounded coordinates. `x` is column, `y` is row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Point {
+    pub x: i64,
+    pub y: i64,
+}
+
+impl Point {
+    pub fn manhattan(self, other: Point) -> u64 {
+        (self.x - other.x).unsigned_abs() + (self.y - other.y).unsigned_abs()
+    }
+
+    /// `None` if either coordinate is negative.
+    pub fn to_pos(self) -> Option<Pos> {
+        Some((usize::try_from(self.y).ok()?, usize::try_from(self.x).ok()?))
+    }
+}
+
+impl From<Pos> for Point {
+    fn from((row, col): Pos) -> Self {
+        Point {
+            x: col as i64,
+            y: row as i64,
+        }
+    }
+}
+
+impl std::ops::Add for Point {
+    type Output = Point;
+    fn add(self, other: Point) -> Point {
+        Point {
+            x: self.x + other.x,
+            y: self.y + other.y,
+        }
+    }
+}
+
+impl std::ops::Sub for Point {
+    type Output = Point;
+    fn sub(self, other: Point) -> Point {
+        Point {
+            x: self.x - other.x,
+            y: self.y - other.y,
+        }
+    }
+}
+
+/// Applies `step` until the state stops changing, and returns that state.
+/// Compares whole states, so it costs one equality check per iteration.
+pub fn fixpoint<S: PartialEq>(mut state: S, mut step: impl FnMut(&S) -> S) -> S {
+    loop {
+        let next = step(&state);
+        if next == state {
+            return state;
+        }
+        state = next;
+    }
+}
 
 /// Rectangular 2D grid, row-major. Index with `grid[(row, col)]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,31 +215,35 @@ impl<T> Grid<T> {
             .flat_map(|(r, row)| row.iter().enumerate().map(move |(c, cell)| ((r, c), cell)))
     }
 
-    /// In-bounds up/down/left/right neighbours. Never wraps at the edges.
-    pub fn neighbors4(&self, (r, c): Pos) -> impl Iterator<Item = Pos> + '_ {
-        DIRS4.into_iter().filter_map(move |(dr, dc)| {
-            let pos = (r.checked_add_signed(dr)?, c.checked_add_signed(dc)?);
-            self.get(pos).map(|_| pos)
-        })
+    /// The cell one step from `pos` in `dir`, if it's inside the grid. Never wraps.
+    pub fn step(&self, pos: Pos, dir: Dir) -> Option<Pos> {
+        let next = (Point::from(pos) + dir.delta()).to_pos()?;
+        self.get(next).map(|_| next)
     }
 
-    /// Unit-cost shortest distances from `start`, moving only through cells where
-    /// `passable` holds. `start` is distance 0 regardless of its own cell. Unreached
-    /// cells are absent from the map.
-    pub fn bfs(&self, start: Pos, passable: impl Fn(&T) -> bool) -> HashMap<Pos, usize> {
-        let mut dist = HashMap::from([(start, 0)]);
-        let mut queue = VecDeque::from([start]);
-        while let Some(pos) = queue.pop_front() {
-            let d = dist[&pos];
+    /// In-bounds up/down/left/right neighbours.
+    pub fn neighbors4(&self, pos: Pos) -> impl Iterator<Item = Pos> + '_ {
+        Dir::ALL
+            .into_iter()
+            .filter_map(move |dir| self.step(pos, dir))
+    }
+
+    /// Undirected graph of the passable cells, with edges between orthogonally
+    /// adjacent passable cells. Feed it to petgraph's algorithms, e.g. `dijkstra`.
+    pub fn to_graph(&self, passable: impl Fn(&T) -> bool) -> UnGraphMap<Pos, ()> {
+        let mut graph = UnGraphMap::new();
+        for (pos, cell) in self.iter() {
+            if !passable(cell) {
+                continue;
+            }
+            graph.add_node(pos);
             for next in self.neighbors4(pos) {
-                if dist.contains_key(&next) || !passable(&self[next]) {
-                    continue;
+                if passable(&self[next]) {
+                    graph.add_edge(pos, next, ());
                 }
-                dist.insert(next, d + 1);
-                queue.push_back(next);
             }
         }
-        dist
+        graph
     }
 }
 
@@ -155,6 +263,7 @@ impl<T> IndexMut<Pos> for Grid<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use petgraph::algo::dijkstra;
 
     #[test]
     fn signed_ints_handles_signs_and_separators() {
@@ -174,10 +283,56 @@ mod tests {
     }
 
     #[test]
-    fn bfs_routes_around_walls() {
+    fn dir_turns_and_opposites() {
+        assert_eq!(Dir::Up.turn_right(), Dir::Right);
+        assert_eq!(Dir::Up.turn_left(), Dir::Left);
+        assert_eq!(Dir::Left.opposite(), Dir::Right);
+        for d in Dir::ALL {
+            assert_eq!(d.turn_right().turn_left(), d);
+            assert_eq!(
+                d.opposite().delta(),
+                Point {
+                    x: -d.delta().x,
+                    y: -d.delta().y
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn grid_step_respects_bounds() {
+        let grid = Grid::from_text("...\n...", |_| ());
+        assert_eq!(grid.step((0, 0), Dir::Up), None);
+        assert_eq!(grid.step((0, 0), Dir::Left), None);
+        assert_eq!(grid.step((0, 0), Dir::Right), Some((0, 1)));
+        assert_eq!(grid.step((1, 2), Dir::Down), None);
+        assert_eq!(grid.step((1, 2), Dir::Up), Some((0, 2)));
+    }
+
+    #[test]
+    fn point_arithmetic_and_pos_conversion() {
+        let a = Point { x: 3, y: -4 };
+        let b = Point { x: -1, y: 2 };
+        assert_eq!(a + b, Point { x: 2, y: -2 });
+        assert_eq!(a - b, Point { x: 4, y: -6 });
+        assert_eq!(a.manhattan(b), 10);
+        assert_eq!(Point::from((5, 7)), Point { x: 7, y: 5 });
+        assert_eq!(Point { x: 7, y: 5 }.to_pos(), Some((5, 7)));
+        assert_eq!(a.to_pos(), None);
+    }
+
+    #[test]
+    fn fixpoint_runs_until_stable() {
+        assert_eq!(fixpoint(100u64, |&x| x / 2), 0);
+        assert_eq!(fixpoint(5u64, |&x| x), 5);
+    }
+
+    #[test]
+    fn graph_routes_around_walls() {
         // Direct path is blocked; the detour through the top row is 6 steps.
         let grid = Grid::from_text(".#.\n.#.\n...", |c| c == '#');
-        let dist = grid.bfs((0, 0), |wall| !wall);
+        let graph = grid.to_graph(|wall| !wall);
+        let dist = dijkstra(&graph, (0, 0), None, |_| 1u64);
         assert_eq!(dist[&(0, 2)], 6);
         assert!(!dist.contains_key(&(0, 1)));
     }
